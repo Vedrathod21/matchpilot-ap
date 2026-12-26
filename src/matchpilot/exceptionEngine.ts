@@ -104,4 +104,106 @@ export class ExceptionEngine {
 
     return lines.join("\n");
   }
+
+  public diagnoseRootCause(exc: MatchException): string {
+    if (exc.root_cause) return exc.root_cause;
+    switch (exc.category) {
+      case "duplicate_invoice":
+        return "duplicate_submission";
+      case "vendor_mismatch":
+        return exc.severity === ExceptionSeverity.CRITICAL ? "identity_risk" : "vendor_formatting";
+      case "ocr_low_confidence":
+        return "scan_ocr_error";
+      case "missing_po":
+        return "po_missing_or_maverick";
+      case "missing_receipt":
+      case "quantity_mismatch":
+        return "unreceived_goods";
+      case "amount_mismatch":
+      case "price_mismatch":
+        return "vendor_price_variance";
+      case "tax_mismatch":
+      case "currency_mismatch":
+        return "tax_or_fx_variance";
+      case "date_anomaly":
+        return "contract_or_date_breach";
+      default:
+        return "policy_check";
+    }
+  }
+
+  public analyzeExceptions(
+    items: Array<{
+      id: string;
+      invoice: { invoice_number: string; vendor_name: string; total: number; currency: string };
+      workflow_state: string;
+      assigned_owner: string;
+      sla?: { status: string } | null;
+      match_result: ThreeWayMatchResult;
+    }>
+  ) {
+    const open = items.filter((i) => i.match_result.exceptions.length > 0);
+    const byCategory = new Map<string, number>();
+    const byRootCause = new Map<string, number>();
+    const byOwner = new Map<string, { owner: string; count: number; critical: number }>();
+    const byVendor = new Map<
+      string,
+      { vendor: string; invoice_count: number; exception_count: number; invoices: string[] }
+    >();
+
+    let slaBreached = 0;
+    let slaAtRisk = 0;
+
+    for (const item of open) {
+      if (item.sla?.status === "breached") slaBreached += 1;
+      if (item.sla?.status === "at_risk") slaAtRisk += 1;
+
+      const ownerEntry = byOwner.get(item.assigned_owner) ?? {
+        owner: item.assigned_owner,
+        count: 0,
+        critical: 0,
+      };
+      ownerEntry.count += 1;
+      if (item.match_result.exceptions.some((e) => e.severity === ExceptionSeverity.CRITICAL)) {
+        ownerEntry.critical += 1;
+      }
+      byOwner.set(item.assigned_owner, ownerEntry);
+
+      const vEntry = byVendor.get(item.invoice.vendor_name) ?? {
+        vendor: item.invoice.vendor_name,
+        invoice_count: 0,
+        exception_count: 0,
+        invoices: [],
+      };
+      vEntry.invoice_count += 1;
+      vEntry.exception_count += item.match_result.exceptions.length;
+      vEntry.invoices.push(item.invoice.invoice_number);
+      byVendor.set(item.invoice.vendor_name, vEntry);
+
+      for (const exc of item.match_result.exceptions) {
+        byCategory.set(exc.category, (byCategory.get(exc.category) ?? 0) + 1);
+        const rc = this.diagnoseRootCause(exc);
+        byRootCause.set(rc, (byRootCause.get(rc) ?? 0) + 1);
+      }
+    }
+
+    const recurringVendors = Array.from(byVendor.values())
+      .filter((v) => v.invoice_count >= 2 || v.exception_count >= 2)
+      .sort((a, b) => b.exception_count - a.exception_count);
+
+    return {
+      open_exception_invoices: open.length,
+      total_exceptions: open.reduce((s, i) => s + i.match_result.exceptions.length, 0),
+      sla_breached: slaBreached,
+      sla_at_risk: slaAtRisk,
+      by_category: Array.from(byCategory.entries())
+        .map(([category, count]) => ({ category, count }))
+        .sort((a, b) => b.count - a.count),
+      by_root_cause: Array.from(byRootCause.entries())
+        .map(([root_cause, count]) => ({ root_cause, count }))
+        .sort((a, b) => b.count - a.count),
+      by_owner: Array.from(byOwner.values()).sort((a, b) => b.count - a.count),
+      recurring_vendors: recurringVendors,
+    };
+  }
 }

@@ -1,0 +1,221 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ── Cloud Dynasty Permanent Design Tokens ─────────────────── */
+:root {
+  /* Core */
+  --cd-black: #030509;
+  --cd-midnight: #080F1D;
+  --cd-surface: #101827;
+
+  /* Typography */
+  --cd-ivory: #F4F3EF;
+  --cd-muted: #929CAB;
+  --cd-silver: #D9E0E8;
+
+  /* Accents */
+  --cd-platinum: #AAB7C8;
+  --cd-gold: #C8A96B;
+  --cd-blue: #315D91;
+  --cd-violet: #6550A0;
+
+  /* Borders */
+  --cd-border: #252F3D;
+
+  /* Fonts (strict 2+1 pairing) */
+  --cd-heading: "Cormorant Garamond", Georgia, serif;
+  --cd-body: "Manrope", system-ui, -apple-system, sans-serif;
+  --cd-label: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Layout & Effects */
+  --cd-radius: 14px;
+  --cd-section-space: 120px;
+  --cd-container: 1440px;
+  --cd-transition: 400ms ease;
+  --cd-shadow: 0 20px 60px #00000055;
+}
+
+@theme {
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: #030509;
+  --color-sidebar: #080F1D;
+  --color-surface: #101827;
+  --color-surface-hover: #141E30;
+  --color-border-subtle: #252F3D;
+  --color-ivory: #F4F3EF;
+  --color-silver: #D9E0E8;
+  --color-platinum: #AAB7C8;
+  --color-muted: #929CAB;
+  --color-gold: #C8A96B;
+  --color-gold-hover: #D4B87E;
+  --color-cosmic: #315D91;
+  --color-nebula: #6550A0;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--cd-black);
+    color: var(--cd-ivory);
+    font-family: var(--cd-body);
+    letter-spacing: 0.01em;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--cd-border) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: var(--cd-border);
+    border-radius: 3px;
+  }
+}
+
+.font-display {
+  font-family: var(--cd-heading);
+}
+
+.font-mono-tabular {
+  font-family: var(--cd-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Atmospheric Celestial Canvas ─────────────────────────── */
+.cd-atmosphere {
+  background-color: var(--cd-black);
+  background-image:
+    radial-gradient(ellipse 68% 42% at 88% -6%, rgba(49, 93, 145, 0.12), transparent 62%),
+    radial-gradient(ellipse 46% 36% at 14% 108%, rgba(101, 80, 160, 0.08), transparent 65%),
+    linear-gradient(180deg, rgba(8, 15, 29, 0.35) 0%, rgba(3, 5, 9, 0) 36%);
+}
+
+/* ── Midnight Glass Surfaces ──────────────────────────────── */
+.cd-glass-header {
+  background: rgba(8, 15, 29, 0.82);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.cd-glass-card {
+  background: linear-gradient(180deg, rgba(16, 24, 39, 0.72) 0%, rgba(8, 15, 29, 0.88) 100%);
+  border: 1px solid rgba(170, 183, 200, 0.14);
+  border-radius: var(--cd-radius);
+  box-shadow: var(--cd-shadow);
+  transition: border-color var(--cd-transition), transform var(--cd-transition);
+}
+
+.cd-glass-card:hover {
+  border-color: rgba(200, 169, 107, 0.35);
+}
+
+/* ── Metallic Sweep Primary Action ────────────────────────── */
+.cd-btn-metallic {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(200, 169, 107, 0.55);
+  background: linear-gradient(135deg, rgba(200, 169, 107, 0.96) 0%, rgba(182, 147, 82, 0.96) 100%);
+  color: var(--cd-black);
+  transition: border-color var(--cd-transition), box-shadow var(--cd-transition), transform var(--cd-transition);
+}
+
+.cd-btn-metallic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(244, 243, 239, 0.42) 50%,
+    transparent 80%
+  );
+  transform: translateX(-120%);
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.cd-btn-metallic:hover::after {
+  transform: translateX(120%);
+}
+
+.cd-btn-metallic:hover {
+  box-shadow: 0 0 24px rgba(200, 169, 107, 0.22);
+}
+
+/* ── Platinum Outline Button ──────────────────────────────── */
+.cd-btn-platinum {
+  border: 1px solid rgba(170, 183, 200, 0.28);
+  background: rgba(8, 15, 29, 0.6);
+  color: var(--cd-silver);
+  transition: border-color var(--cd-transition), color var(--cd-transition), background-color var(--cd-transition);
+}
+
+.cd-btn-platinum:hover {
+  border-color: rgba(200, 169, 107, 0.6);
+  color: var(--cd-gold);
+  background: rgba(16, 24, 39, 0.9);
+}
+
+/* ── Subtle Celestial Reveal & Emblem Orbit ───────────────── */
+@keyframes cdFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes cdSlowOrbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.cd-reveal {
+  animation: cdFadeIn 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.cd-orbit-ring {
+  transform-origin: 24px 24px;
+  animation: cdSlowOrbit 48s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cd-reveal,
+  .cd-orbit-ring {
+    animation: none !important;
+  }
+
+  .cd-btn-metallic::after {
+    display: none;
+  }
+
+  .cd-glass-card,
+  .cd-btn-metallic,
+  .cd-btn-platinum {
+    transition: none !important;
+  }
+}

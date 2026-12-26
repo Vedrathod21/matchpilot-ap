@@ -1,16 +1,51 @@
 import {
+  DEFAULT_TOLERANCES,
   ExceptionCategory,
   ExceptionSeverity,
   MatchStatus,
   createMatchException,
   createMatchResult,
+  type Contract,
   type GoodsReceipt,
   type Invoice,
   type LineItem,
   type MatchException,
   type PurchaseOrder,
   type ThreeWayMatchResult,
+  type ToleranceConfig,
 } from "./models.js";
+import { vendorSimilarity } from "./vendorEngine.js";
+
+const FX_TO_USD: Record<string, number> = {
+  USD: 1.0,
+  EUR: 1.08,
+  GBP: 1.27,
+  INR: 0.012,
+};
+
+const UOM_TO_EA: Record<string, number> = {
+  EA: 1,
+  EACH: 1,
+  PC: 1,
+  PCS: 1,
+  UNIT: 1,
+  UNITS: 1,
+  DZ: 12,
+  DOZ: 12,
+  DOZEN: 12,
+  PAIR: 2,
+  PR: 2,
+};
+
+function convertToUsd(amount: number, currency: string): number {
+  const rate = FX_TO_USD[currency.toUpperCase()] ?? 1.0;
+  return amount * rate;
+}
+
+function normalizedQuantity(li: LineItem): number {
+  const factor = UOM_TO_EA[(li.uom || "EA").toUpperCase()];
+  return factor ? li.quantity * factor : li.quantity;
+}
 
 function formatMoney(value: number): string {
   return value.toLocaleString("en-US", {
@@ -26,26 +61,89 @@ function titleCaseStatus(status: MatchStatus): string {
 }
 
 /**
- * 3-Way Matching Engine (Invoice x PO x Receipt)
- * Exception-first design with transparent scoring and evidence.
+ * 3-Way / 4-Way Matching Engine (Invoice x PO x Receipt x Contract)
+ * Exception-first design with transparent scoring, fuzzy vendor matching, and tax/currency checks.
  */
 export class ThreeWayMatchingEngine {
-  public readonly AMOUNT_TOLERANCE_PCT = 0.02; // 2%
-  public readonly AMOUNT_TOLERANCE_ABS = 1.0; // $1
-  public readonly QTY_TOLERANCE = 0.01;
+  public AMOUNT_TOLERANCE_PCT = DEFAULT_TOLERANCES.amount_tolerance_pct;
+  public AMOUNT_TOLERANCE_ABS = DEFAULT_TOLERANCES.amount_tolerance_abs;
+  public QTY_TOLERANCE = DEFAULT_TOLERANCES.qty_tolerance;
+  public OCR_CONFIDENCE_THRESHOLD = DEFAULT_TOLERANCES.ocr_confidence_threshold;
+  public TAX_TOLERANCE_PCT = DEFAULT_TOLERANCES.tax_tolerance_pct ?? 0.01;
+
+  public getTolerances(): ToleranceConfig {
+    return {
+      amount_tolerance_pct: this.AMOUNT_TOLERANCE_PCT,
+      amount_tolerance_abs: this.AMOUNT_TOLERANCE_ABS,
+      qty_tolerance: this.QTY_TOLERANCE,
+      ocr_confidence_threshold: this.OCR_CONFIDENCE_THRESHOLD,
+      tax_tolerance_pct: this.TAX_TOLERANCE_PCT,
+    };
+  }
+
+  public updateTolerances(config: Partial<ToleranceConfig>): ToleranceConfig {
+    if (
+      typeof config.amount_tolerance_pct === "number" &&
+      Number.isFinite(config.amount_tolerance_pct)
+    ) {
+      this.AMOUNT_TOLERANCE_PCT = Math.max(0, Math.min(0.5, config.amount_tolerance_pct));
+    }
+    if (
+      typeof config.amount_tolerance_abs === "number" &&
+      Number.isFinite(config.amount_tolerance_abs)
+    ) {
+      this.AMOUNT_TOLERANCE_ABS = Math.max(0, Math.min(10000, config.amount_tolerance_abs));
+    }
+    if (typeof config.qty_tolerance === "number" && Number.isFinite(config.qty_tolerance)) {
+      this.QTY_TOLERANCE = Math.max(0, Math.min(1000, config.qty_tolerance));
+    }
+    if (
+      typeof config.ocr_confidence_threshold === "number" &&
+      Number.isFinite(config.ocr_confidence_threshold)
+    ) {
+      this.OCR_CONFIDENCE_THRESHOLD = Math.max(
+        0.1,
+        Math.min(0.99, config.ocr_confidence_threshold)
+      );
+    }
+    if (
+      typeof config.tax_tolerance_pct === "number" &&
+      Number.isFinite(config.tax_tolerance_pct)
+    ) {
+      this.TAX_TOLERANCE_PCT = Math.max(0, Math.min(0.2, config.tax_tolerance_pct));
+    }
+    return this.getTolerances();
+  }
 
   public match(
     invoice: Invoice,
     purchaseOrder: PurchaseOrder | null = null,
     receipt: GoodsReceipt | null = null,
-    knownInvoices: Invoice[] | null = null
+    knownInvoices: Invoice[] | null = null,
+    contract: Contract | null = null,
+    candidatePos: PurchaseOrder[] | null = null,
+    allReceiptsForPo: GoodsReceipt[] | null = null
   ): ThreeWayMatchResult {
     const exceptions: MatchException[] = [];
     const matchedFields: Record<string, unknown> = {};
     const differences: Record<string, unknown> = {};
     const audit: string[] = [];
+    const matchMode = contract ? "4-way" : "3-way";
 
-    audit.push(`Started 3-way match for invoice ${invoice.invoice_number}`);
+    const receiptsList =
+      allReceiptsForPo && allReceiptsForPo.length > 0
+        ? allReceiptsForPo
+        : receipt
+          ? [receipt]
+          : [];
+    const primaryReceipt = receiptsList[0] ?? null;
+
+    audit.push(`Started ${matchMode} match for invoice ${invoice.invoice_number}`);
+    if (receiptsList.length > 1) {
+      audit.push(
+        `Aggregating ${receiptsList.length} receipts/deliveries: ${receiptsList.map((r) => r.receipt_number).join(", ")}`
+      );
+    }
 
     // 1. Duplicate detection
     if (knownInvoices && knownInvoices.length > 0) {
@@ -81,7 +179,7 @@ export class ThreeWayMatchingEngine {
     }
 
     // 2. OCR confidence
-    if (invoice.ocr_confidence < 0.75) {
+    if (invoice.ocr_confidence < this.OCR_CONFIDENCE_THRESHOLD) {
       exceptions.push(
         createMatchException({
           category: ExceptionCategory.OCR_LOW_CONFIDENCE,
@@ -93,7 +191,10 @@ export class ThreeWayMatchingEngine {
           explanation:
             `Document extraction confidence is ${Math.round(invoice.ocr_confidence * 100)}%. ` +
             "Critical fields may be incomplete or incorrect. Manual review of source PDF recommended.",
-          evidence: [`OCR confidence score: ${invoice.ocr_confidence}`],
+          evidence: [
+            `OCR confidence score: ${invoice.ocr_confidence}`,
+            `Minimum threshold: ${Math.round(this.OCR_CONFIDENCE_THRESHOLD * 100)}%`,
+          ],
           recommended_action:
             "Open original PDF and verify extracted values before matching decisions.",
           related_fields: ["ocr_confidence"],
@@ -103,8 +204,67 @@ export class ThreeWayMatchingEngine {
       audit.push(`Low OCR confidence: ${invoice.ocr_confidence}`);
     }
 
-    // 3. Missing PO
+    // 3. Tax & subtotal arithmetic verification (when subtotal + tax provided)
+    if (invoice.subtotal > 0 && invoice.tax > 0 && invoice.total > 0) {
+      const expectedTotal = invoice.subtotal + invoice.tax + (invoice.freight ?? 0);
+      const diff = Math.abs(invoice.total - expectedTotal);
+      if (diff > Math.max(this.AMOUNT_TOLERANCE_ABS, expectedTotal * this.TAX_TOLERANCE_PCT)) {
+        exceptions.push(
+          createMatchException({
+            category: ExceptionCategory.TAX_MISMATCH,
+            severity: ExceptionSeverity.MEDIUM,
+            title: "Subtotal + Tax Arithmetic Mismatch",
+            explanation:
+              `Extracted subtotal (${formatMoney(invoice.subtotal)}) + tax (${formatMoney(invoice.tax)}) ` +
+              `does not equal invoice total (${formatMoney(invoice.total)}). Variance: ${formatMoney(diff)}.`,
+            evidence: [
+              `Subtotal: ${invoice.subtotal}`,
+              `Tax: ${invoice.tax}`,
+              `Stated total: ${invoice.total}`,
+              `Expected total: ${expectedTotal.toFixed(2)}`,
+            ],
+            recommended_action:
+              "Check for hidden freight/discount lines or OCR misreads on tax and total.",
+            related_fields: ["subtotal", "tax", "total"],
+          })
+        );
+        differences.tax = { expected: expectedTotal, stated: invoice.total, delta: diff };
+      }
+    }
+
+    // 4. Missing PO
+    let suggestedPoNumber: string | null = null;
     if (!purchaseOrder) {
+      // Intelligent PO candidate identification (suggest only — never silently bind!)
+      if (candidatePos && candidatePos.length > 0) {
+        let bestCandidate: PurchaseOrder | null = null;
+        let bestScore = 0;
+        for (const cand of candidatePos) {
+          const sim = vendorSimilarity(invoice.vendor_name, cand.vendor_name);
+          const amtClose =
+            cand.total > 0 && invoice.total > 0
+              ? Math.abs(invoice.total - cand.total) / cand.total <= 0.1
+              : false;
+          const score = sim * 0.7 + (amtClose ? 0.3 : 0);
+          if (sim >= 0.78 && score > bestScore) {
+            bestScore = score;
+            bestCandidate = cand;
+          }
+        }
+        if (bestCandidate) {
+          suggestedPoNumber = bestCandidate.po_number;
+          differences.suggested_po = {
+            po_number: bestCandidate.po_number,
+            vendor_name: bestCandidate.vendor_name,
+            total: bestCandidate.total,
+            confidence: Math.round(bestScore * 100),
+          };
+          audit.push(
+            `Suggested candidate PO ${bestCandidate.po_number} (${Math.round(bestScore * 100)}% match) for human review`
+          );
+        }
+      }
+
       if (invoice.po_number) {
         exceptions.push(
           createMatchException({
@@ -113,11 +273,17 @@ export class ThreeWayMatchingEngine {
             title: "Purchase Order Not Found",
             explanation:
               `Invoice references PO ${invoice.po_number}, but no matching open PO ` +
-              "was located in the system.",
-            evidence: [`Invoice PO reference: ${invoice.po_number}`],
-            recommended_action:
-              "Locate the PO or route for non-PO invoice approval process.",
+              "was located in the system." +
+              (suggestedPoNumber ? ` Closest candidate PO: ${suggestedPoNumber}.` : ""),
+            evidence: [
+              `Invoice PO reference: ${invoice.po_number}`,
+              ...(suggestedPoNumber ? [`Suggested PO candidate: ${suggestedPoNumber}`] : []),
+            ],
+            recommended_action: suggestedPoNumber
+              ? `Verify whether this invoice belongs to ${suggestedPoNumber} before relinking.`
+              : "Locate the PO or route for non-PO invoice approval process.",
             related_fields: ["po_number"],
+            root_cause: "po_missing_or_maverick",
           })
         );
       } else {
@@ -127,18 +293,24 @@ export class ThreeWayMatchingEngine {
             severity: ExceptionSeverity.MEDIUM,
             title: "No PO Reference on Invoice",
             explanation:
-              "Invoice does not contain a purchase order number. Non-PO processing may be required.",
-            evidence: ["No PO number extracted"],
-            recommended_action:
-              "Confirm whether this is a valid non-PO invoice and apply policy.",
+              "Invoice does not contain a purchase order number. Non-PO processing may be required." +
+              (suggestedPoNumber ? ` Candidate PO ${suggestedPoNumber} matches vendor/amount.` : ""),
+            evidence: [
+              "No PO number extracted",
+              ...(suggestedPoNumber ? [`Suggested PO candidate: ${suggestedPoNumber}`] : []),
+            ],
+            recommended_action: suggestedPoNumber
+              ? `Verify if ${suggestedPoNumber} applies and update the invoice PO reference.`
+              : "Confirm whether this is a valid non-PO invoice and apply policy.",
             related_fields: ["po_number"],
+            root_cause: "po_missing_or_maverick",
           })
         );
       }
       audit.push("PO missing or unmatched");
     }
 
-    // 4. Missing Receipt
+    // 5. Missing Receipt
     if (purchaseOrder && !receipt) {
       exceptions.push(
         createMatchException({
@@ -157,31 +329,94 @@ export class ThreeWayMatchingEngine {
       audit.push("Receipt missing");
     }
 
-    // 5. Header-level matches when PO present
+    // 6. Header-level matches when PO present
     if (purchaseOrder) {
-      // Vendor
-      if (this.normalize(invoice.vendor_name) !== this.normalize(purchaseOrder.vendor_name)) {
+      // Currency check + indicative FX conversion
+      if (invoice.currency.toUpperCase() !== purchaseOrder.currency.toUpperCase()) {
+        const invUsd = convertToUsd(invoice.total, invoice.currency);
+        const poUsd = convertToUsd(purchaseOrder.total, purchaseOrder.currency);
+        const fxVariance = Math.abs(invUsd - poUsd);
         exceptions.push(
           createMatchException({
-            category: ExceptionCategory.VENDOR_MISMATCH,
-            severity: ExceptionSeverity.CRITICAL,
-            title: "Vendor Name Mismatch",
+            category: ExceptionCategory.CURRENCY_MISMATCH,
+            severity: ExceptionSeverity.HIGH,
+            title: "Invoice vs PO Currency Mismatch",
             explanation:
-              `Invoice vendor '${invoice.vendor_name}' does not match ` +
-              `PO vendor '${purchaseOrder.vendor_name}'.`,
+              `Invoice is billed in ${invoice.currency} while PO ${purchaseOrder.po_number} is in ${purchaseOrder.currency}. ` +
+              `Indicative USD equivalent delta: $${formatMoney(fxVariance)} (ref FX rate only).`,
             evidence: [
-              `Invoice vendor: ${invoice.vendor_name}`,
-              `PO vendor: ${purchaseOrder.vendor_name}`,
+              `Invoice: ${invoice.currency} ${formatMoney(invoice.total)} (~USD ${formatMoney(invUsd)})`,
+              `PO: ${purchaseOrder.currency} ${formatMoney(purchaseOrder.total)} (~USD ${formatMoney(poUsd)})`,
             ],
             recommended_action:
-              "Verify correct vendor and PO association. Possible wrong PO or fraud signal.",
-            related_fields: ["vendor_name"],
+              "Confirm FX conversion policy and verify vendor billing currency before approval.",
+            related_fields: ["currency"],
+            root_cause: "tax_or_fx_variance",
           })
         );
-        differences.vendor = {
-          invoice: invoice.vendor_name,
-          po: purchaseOrder.vendor_name,
+        differences.currency = {
+          invoice: invoice.currency,
+          po: purchaseOrder.currency,
+          indicative_usd_invoice: Math.round(invUsd * 100) / 100,
+          indicative_usd_po: Math.round(poUsd * 100) / 100,
         };
+      }
+
+      // Vendor (exact + fuzzy similarity!)
+      const exactMatch =
+        this.normalize(invoice.vendor_name) === this.normalize(purchaseOrder.vendor_name);
+      if (!exactMatch) {
+        const similarity = vendorSimilarity(invoice.vendor_name, purchaseOrder.vendor_name);
+        if (similarity >= 0.85) {
+          matchedFields.vendor_fuzzy_similarity = similarity;
+          exceptions.push(
+            createMatchException({
+              category: ExceptionCategory.VENDOR_MISMATCH,
+              severity: ExceptionSeverity.MEDIUM,
+              title: "Minor Vendor Name Variation (Fuzzy Match)",
+              explanation:
+                `Invoice vendor '${invoice.vendor_name}' closely matches PO vendor '${purchaseOrder.vendor_name}' ` +
+                `(${Math.round(similarity * 100)}% similarity). Verify legal entity name.`,
+              evidence: [
+                `Invoice vendor: ${invoice.vendor_name}`,
+                `PO vendor: ${purchaseOrder.vendor_name}`,
+                `Fuzzy similarity: ${Math.round(similarity * 100)}%`,
+              ],
+              recommended_action:
+                "Confirm this is a formatting variation of the approved vendor, not a separate entity.",
+              related_fields: ["vendor_name"],
+            })
+          );
+          differences.vendor = {
+            invoice: invoice.vendor_name,
+            po: purchaseOrder.vendor_name,
+            similarity,
+          };
+          audit.push(`Fuzzy vendor variation (${Math.round(similarity * 100)}%)`);
+        } else {
+          exceptions.push(
+            createMatchException({
+              category: ExceptionCategory.VENDOR_MISMATCH,
+              severity: ExceptionSeverity.CRITICAL,
+              title: "Vendor Name Mismatch",
+              explanation:
+                `Invoice vendor '${invoice.vendor_name}' does not match ` +
+                `PO vendor '${purchaseOrder.vendor_name}'.`,
+              evidence: [
+                `Invoice vendor: ${invoice.vendor_name}`,
+                `PO vendor: ${purchaseOrder.vendor_name}`,
+              ],
+              recommended_action:
+                "Verify correct vendor and PO association. Possible wrong PO or fraud signal.",
+              related_fields: ["vendor_name"],
+            })
+          );
+          differences.vendor = {
+            invoice: invoice.vendor_name,
+            po: purchaseOrder.vendor_name,
+            similarity,
+          };
+        }
       } else {
         matchedFields.vendor_name = invoice.vendor_name;
       }
@@ -220,18 +455,114 @@ export class ThreeWayMatchingEngine {
         audit.push("Amount within tolerance");
       }
 
+      // Freight / shipping surcharge note if present on invoice and causes variance
+      if ((invoice.freight ?? 0) > 0 && !this.amountWithinTolerance(invoice.total, purchaseOrder.total)) {
+        const withoutFreight = invoice.total - (invoice.freight ?? 0);
+        if (this.amountWithinTolerance(withoutFreight, purchaseOrder.total)) {
+          audit.push(
+            `Variance attributable to freight/shipping (${invoice.currency} ${formatMoney(invoice.freight ?? 0)})`
+          );
+          differences.freight = {
+            amount: invoice.freight,
+            note: "Invoice matches PO once freight/shipping is excluded",
+          };
+        }
+      }
+
+      // Cumulative / partial invoicing check across multiple invoices on the same PO
+      if (knownInvoices && knownInvoices.length > 0 && purchaseOrder.total > 0) {
+        const priorSamePo = knownInvoices.filter(
+          (p) =>
+            p.id !== invoice.id &&
+            p.po_number &&
+            p.po_number.toUpperCase() === purchaseOrder.po_number.toUpperCase() &&
+            !(
+              p.invoice_number === invoice.invoice_number &&
+              Math.abs(p.total - invoice.total) < 0.01
+            )
+        );
+        if (priorSamePo.length > 0) {
+          const priorSum = priorSamePo.reduce((s, p) => s + p.total, 0);
+          const cumulative = priorSum + invoice.total;
+          matchedFields.cumulative_po_invoiced = Math.round(cumulative * 100) / 100;
+          if (!this.amountWithinTolerance(cumulative, purchaseOrder.total) && cumulative > purchaseOrder.total) {
+            exceptions.push(
+              createMatchException({
+                category: ExceptionCategory.AMOUNT_MISMATCH,
+                severity: ExceptionSeverity.HIGH,
+                title: "Cumulative Invoices Exceed PO Value",
+                explanation:
+                  `${priorSamePo.length + 1} invoices linked to ${purchaseOrder.po_number} total ` +
+                  `${invoice.currency} ${formatMoney(cumulative)}, exceeding PO value ${purchaseOrder.currency} ${formatMoney(purchaseOrder.total)}.`,
+                evidence: [
+                  `Prior invoice(s): ${priorSamePo.map((p) => `${p.invoice_number} (${formatMoney(p.total)})`).join(", ")}`,
+                  `Current invoice: ${formatMoney(invoice.total)}`,
+                  `Cumulative total: ${formatMoney(cumulative)} vs PO ${formatMoney(purchaseOrder.total)}`,
+                ],
+                recommended_action:
+                  "Verify partial billing schedule or request a PO change order before approving.",
+                related_fields: ["total", "po_number"],
+                root_cause: "partial_invoicing_overbill",
+              })
+            );
+          } else {
+            audit.push(
+              `Partial invoicing tracked: cumulative ${formatMoney(cumulative)} / ${formatMoney(purchaseOrder.total)} on ${purchaseOrder.po_number}`
+            );
+          }
+        }
+      }
+
       // Line items comparison
       const lineExcs = this.compareLineItems(invoice.line_items, purchaseOrder.line_items, "PO");
       exceptions.push(...lineExcs);
     }
 
-    // 6. Receipt-level checks
-    if (receipt && purchaseOrder) {
-      const invQty = invoice.line_items.reduce((sum, li) => sum + li.quantity, 0) || 1.0;
+    // 7. Receipt-level checks (supports aggregated multiple partial deliveries!)
+    if (receiptsList.length > 0 && purchaseOrder) {
+      const invQty =
+        invoice.line_items.reduce((sum, li) => sum + normalizedQuantity(li), 0) || 1.0;
       const recQty =
-        receipt.line_items.reduce((sum, li) => sum + li.quantity, 0) ||
-        receipt.total_received ||
-        0.0;
+        receiptsList.reduce(
+          (outer, rec) =>
+            outer +
+            (rec.line_items.reduce((sum, li) => sum + normalizedQuantity(li), 0) ||
+              rec.total_received ||
+              0),
+          0
+        ) || 0.0;
+
+      if (receiptsList.length > 1) {
+        matchedFields.aggregated_receipt_count = receiptsList.length;
+        matchedFields.aggregated_receipt_qty = Math.round(recQty * 100) / 100;
+      }
+
+      // Check for unmapped UoM differences when both invoice and receipts carry line items
+      const recItems = receiptsList.flatMap((r) => r.line_items);
+      if (invoice.line_items.length > 0 && recItems.length > 0) {
+        const invUoms = new Set(invoice.line_items.map((l) => (l.uom || "EA").toUpperCase()));
+        const recUoms = new Set(recItems.map((l) => (l.uom || "EA").toUpperCase()));
+        const hasUnknownInv = [...invUoms].some((u) => !(u in UOM_TO_EA));
+        const hasUnknownRec = [...recUoms].some((u) => !(u in UOM_TO_EA));
+        if ((hasUnknownInv || hasUnknownRec) && [...invUoms].join(",") !== [...recUoms].join(",")) {
+          exceptions.push(
+            createMatchException({
+              category: ExceptionCategory.LINE_ITEM_MISMATCH,
+              severity: ExceptionSeverity.MEDIUM,
+              title: "Unit-of-Measure Conversion Required",
+              explanation:
+                `Invoice UoM (${[...invUoms].join(", ")}) differs from receipt UoM (${[...recUoms].join(", ")}) without a configured conversion factor.`,
+              evidence: [
+                `Invoice UoMs: ${[...invUoms].join(", ")}`,
+                `Receipt UoMs: ${[...recUoms].join(", ")}`,
+              ],
+              recommended_action: "Confirm pack-size/UoM conversion factor with Receiving before approving.",
+              related_fields: ["line_items"],
+              root_cause: "uom_mismatch",
+            })
+          );
+        }
+      }
 
       if (invQty > recQty + this.QTY_TOLERANCE && recQty > 0) {
         exceptions.push(
@@ -240,45 +571,97 @@ export class ThreeWayMatchingEngine {
             severity: ExceptionSeverity.HIGH,
             title: "Invoiced Quantity Exceeds Received",
             explanation:
-              `Invoice quantity (${invQty.toFixed(1)}) exceeds goods receipt quantity (${recQty.toFixed(1)}). ` +
+              `Invoice quantity (${invQty.toFixed(1)}) exceeds total received quantity across ${receiptsList.length} receipt(s) (${recQty.toFixed(1)}). ` +
               "Risk of paying for unreceived goods.",
-            evidence: [`Invoice qty: ${invQty}`, `Receipt qty: ${recQty}`],
-            recommended_action: "Hold payment until receipt is confirmed or corrected.",
+            evidence: [
+              `Invoice qty (normalized): ${invQty}`,
+              `Receipt qty (${receiptsList.map((r) => r.receipt_number).join(", ")}): ${recQty}`,
+            ],
+            recommended_action: "Hold payment until remaining delivery is confirmed or invoice is corrected.",
             related_fields: ["quantity"],
+            root_cause: "unreceived_goods",
           })
         );
         differences.quantity = { invoice: invQty, receipt: recQty };
       }
 
-      if (receipt.po_number !== purchaseOrder.po_number) {
-        exceptions.push(
-          createMatchException({
-            category: ExceptionCategory.LINE_ITEM_MISMATCH,
-            severity: ExceptionSeverity.MEDIUM,
-            title: "Receipt PO Reference Mismatch",
-            explanation: `Receipt references PO ${receipt.po_number} while matched PO is ${purchaseOrder.po_number}.`,
-            evidence: [
-              `Receipt PO: ${receipt.po_number}`,
-              `Matched PO: ${purchaseOrder.po_number}`,
-            ],
-            recommended_action: "Verify correct receipt linkage.",
-            related_fields: ["po_number"],
-          })
-        );
+      for (const rec of receiptsList) {
+        if (rec.po_number.toUpperCase() !== purchaseOrder.po_number.toUpperCase()) {
+          exceptions.push(
+            createMatchException({
+              category: ExceptionCategory.LINE_ITEM_MISMATCH,
+              severity: ExceptionSeverity.MEDIUM,
+              title: "Receipt PO Reference Mismatch",
+              explanation: `Receipt ${rec.receipt_number} references PO ${rec.po_number} while matched PO is ${purchaseOrder.po_number}.`,
+              evidence: [
+                `Receipt PO: ${rec.po_number}`,
+                `Matched PO: ${purchaseOrder.po_number}`,
+              ],
+              recommended_action: "Verify correct receipt linkage.",
+              related_fields: ["po_number"],
+            })
+          );
+        }
       }
     }
 
-    // 7. Score & status
+    // 8. 4-Way Contract check (when a linked Contract is provided)
+    if (contract) {
+      matchedFields.contract_number = contract.contract_number;
+      if (contract.status === "expired" || invoice.invoice_date > contract.end_date) {
+        exceptions.push(
+          createMatchException({
+            category: ExceptionCategory.DATE_ANOMALY,
+            severity: ExceptionSeverity.HIGH,
+            title: "Invoice Outside Contract Term",
+            explanation:
+              `Contract ${contract.contract_number} (${contract.title}) expired on ${contract.end_date}, ` +
+              `before invoice date ${invoice.invoice_date}.`,
+            evidence: [
+              `Contract: ${contract.contract_number}`,
+              `End date: ${contract.end_date}`,
+              `Invoice date: ${invoice.invoice_date}`,
+            ],
+            recommended_action:
+              "Confirm contract renewal or route for executive exception approval.",
+            related_fields: ["contract_number", "invoice_date"],
+          })
+        );
+      }
+      if (invoice.total > contract.max_value) {
+        exceptions.push(
+          createMatchException({
+            category: ExceptionCategory.AMOUNT_MISMATCH,
+            severity: ExceptionSeverity.HIGH,
+            title: "Invoice Exceeds Contract Ceiling",
+            explanation:
+              `Invoice total ${invoice.currency} ${formatMoney(invoice.total)} exceeds ` +
+              `contract ${contract.contract_number} ceiling (${contract.currency} ${formatMoney(contract.max_value)}).`,
+            evidence: [
+              `Invoice total: ${invoice.total}`,
+              `Contract ceiling: ${contract.max_value}`,
+            ],
+            recommended_action:
+              "Hold payment and request a contract amendment or procurement review.",
+            related_fields: ["total", "contract_number"],
+          })
+        );
+      }
+      audit.push(`4-way contract check evaluated (${contract.contract_number})`);
+    }
+
+    // 9. Score & status
     const { score, status } = this.computeScoreAndStatus(
       exceptions,
       purchaseOrder !== null,
-      receipt !== null
+      primaryReceipt !== null
     );
     const requiresReview = status !== MatchStatus.PERFECT_MATCH;
     const summary = this.buildSummary(
       invoice,
       purchaseOrder,
-      receipt,
+      primaryReceipt,
+      contract,
       exceptions,
       status,
       score
@@ -288,7 +671,11 @@ export class ThreeWayMatchingEngine {
     return createMatchResult({
       invoice_id: invoice.id,
       po_number: purchaseOrder ? purchaseOrder.po_number : invoice.po_number,
-      receipt_number: receipt ? receipt.receipt_number : null,
+      receipt_number: primaryReceipt ? primaryReceipt.receipt_number : null,
+      receipt_numbers: receiptsList.map((r) => r.receipt_number),
+      contract_number: contract ? contract.contract_number : invoice.contract_number ?? null,
+      suggested_po_number: suggestedPoNumber,
+      match_mode: matchMode,
       status,
       overall_score: score,
       exceptions,
@@ -391,6 +778,7 @@ export class ThreeWayMatchingEngine {
     invoice: Invoice,
     po: PurchaseOrder | null,
     receipt: GoodsReceipt | null,
+    contract: Contract | null,
     exceptions: MatchException[],
     status: MatchStatus,
     score: number
@@ -403,6 +791,9 @@ export class ThreeWayMatchingEngine {
     parts.push(
       receipt ? `Receipt ${receipt.receipt_number} present.` : "No goods receipt recorded."
     );
+    if (contract) {
+      parts.push(`Contract ${contract.contract_number} verified (4-way).`);
+    }
     parts.push(`Match status: ${titleCaseStatus(status)} (score ${score.toFixed(1)}/100).`);
 
     if (exceptions.length > 0) {
