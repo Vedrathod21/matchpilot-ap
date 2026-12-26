@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>MATCHPILOT AP · Cloud Dynasty</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600&family=Manrope:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<style>
+:root {
+  --cd-black: #030509;
+  --cd-midnight: #080F1D;
+  --cd-surface: #101827;
+  --cd-ivory: #F4F3EF;
+  --cd-muted: #929CAB;
+  --cd-silver: #D9E0E8;
+  --cd-platinum: #AAB7C8;
+  --cd-gold: #C8A96B;
+  --cd-blue: #315D91;
+  --cd-violet: #6550A0;
+  --cd-border: #252F3D;
+  --cd-radius: 14px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--cd-black);
+  color: var(--cd-ivory);
+  font-family: "Manrope", system-ui, sans-serif;
+  line-height: 1.55;
+  min-height: 100vh;
+}
+.hero {
+  background: linear-gradient(165deg, var(--cd-midnight) 0%, #0a1225 50%, var(--cd-black) 100%);
+  border-bottom: 1px solid var(--cd-border);
+  padding: 64px 24px 48px;
+  text-align: center;
+}
+.hero .brand {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 11px;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  color: var(--cd-gold);
+  margin-bottom: 16px;
+}
+.hero h1 {
+  font-family: "Cormorant Garamond", serif;
+  font-size: clamp(2.4rem, 5vw, 3.6rem);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--cd-ivory);
+}
+.hero .tag {
+  margin-top: 12px;
+  color: var(--cd-platinum);
+  font-size: 1.05rem;
+}
+.hero .manifesto {
+  margin-top: 28px;
+  font-size: 0.85rem;
+  color: var(--cd-muted);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+.container {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 48px 24px 80px;
+}
+.intro {
+  margin-bottom: 40px;
+  padding: 24px;
+  background: var(--cd-surface);
+  border: 1px solid var(--cd-border);
+  border-radius: var(--cd-radius);
+}
+.intro h2 {
+  font-family: "Cormorant Garamond", serif;
+  font-size: 1.6rem;
+  color: var(--cd-gold);
+  margin-bottom: 8px;
+}
+.intro p { color: var(--cd-silver); }
+.grid {
+  display: grid;
+  gap: 28px;
+}
+.card {
+  background: var(--cd-surface);
+  border: 1px solid var(--cd-border);
+  border-radius: var(--cd-radius);
+  overflow: hidden;
+  box-shadow: 0 20px 60px #00000055;
+}
+.card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--cd-border);
+  background: linear-gradient(90deg, #0d1526, var(--cd-surface));
+}
+.card header h2 {
+  font-family: "Cormorant Garamond", serif;
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+.badge {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 6px 12px;
+  border-radius: 999px;
+  color: #fff;
+  font-weight: 500;
+}
+.meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--cd-border);
+}
+.meta label {
+  display: block;
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--cd-muted);
+  margin-bottom: 4px;
+}
+.meta span { color: var(--cd-silver); font-size: 0.95rem; }
+.score { color: var(--cd-gold) !important; font-weight: 600; }
+.summary {
+  padding: 16px 24px;
+  color: var(--cd-platinum);
+  font-size: 0.95rem;
+  border-bottom: 1px solid var(--cd-border);
+}
+.exceptions { padding: 16px 24px 24px; }
+.exc {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--cd-border);
+}
+.exc:last-child { border-bottom: none; }
+.sev {
+  font-family: "IBM Plex Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 4px;
+  margin-right: 8px;
+}
+.sev-critical { background: #c0392b; color: #fff; }
+.sev-high { background: #e74c3c; color: #fff; }
+.sev-medium { background: #f39c12; color: #111; }
+.sev-low { background: #3498db; color: #fff; }
+.sev-info { background: #2c3e50; color: #fff; }
+.exc p { margin-top: 6px; color: var(--cd-muted); font-size: 0.9rem; }
+.exc .action { color: var(--cd-gold); font-size: 0.88rem; }
+.clean { color: #2ecc71; }
+footer {
+  text-align: center;
+  padding: 40px 24px;
+  border-top: 1px solid var(--cd-border);
+  color: var(--cd-muted);
+  font-size: 0.8rem;
+}
+footer .wordmark {
+  font-family: "Cormorant Garamond", serif;
+  font-size: 1.4rem;
+  color: var(--cd-platinum);
+  letter-spacing: 0.15em;
+  margin-bottom: 8px;
+}
+</style>
+</head>
+<body>
+  <section class="hero">
+    <div class="brand">Cloud Dynasty · Accounts Payable</div>
+    <h1>MATCHPILOT AP</h1>
+    <p class="tag">Exception-First Copilot for Paper / PDF Invoices + 3-Way Matching</p>
+    <p class="manifesto">Beyond Boundaries. Beyond Time. · Built on Vision · Defined by Infinity</p>
+  </section>
+
+  <div class="container">
+    <div class="intro">
+      <h2>Why Exception-First?</h2>
+      <p>
+        Traditional “AI AP” tools extract data and push failures into opaque exception queues.
+        MATCHPILOT AP treats exceptions as first-class citizens: every mismatch is scored,
+        explained with evidence, and paired with a concrete next action so AP teams stop
+        investigating blind and start resolving with confidence.
+      </p>
+    </div>
+
+    <div class="grid">
+      
+        <article class="card">
+          <header>
+            <h2>Perfect 3-Way Match</h2>
+            <span class="badge" style="background:#2ecc71">PERFECT MATCH</span>
+          </header>
+          <div class="meta">
+            <div><label>Invoice</label><span>INV-9001</span></div>
+            <div><label>Vendor</label><span>Acme Industrial Supplies</span></div>
+            <div><label>Amount</label><span>USD 1,500.00</span></div>
+            <div><label>Score</label><span class="score">100.0/100</span></div>
+            <div><label>OCR Conf.</label><span>96%</span></div>
+            <div><label>Review</label><span>Clear</span></div>
+          </div>
+          <p class="summary">Invoice INV-9001 from Acme Industrial Supplies (USD 1,500.00). Linked to PO PO-2024-1001. Receipt GR-7788 present. Match status: Perfect Match (score 100.0/100). No material exceptions detected.</p>
+          <div class="exceptions"><p class='clean'>No exceptions — ready for approval.</p></div>
+        </article>
+        
+        <article class="card">
+          <header>
+            <h2>Amount / Price Variance</h2>
+            <span class="badge" style="background:#f39c12">PARTIAL MATCH</span>
+          </header>
+          <div class="meta">
+            <div><label>Invoice</label><span>INV-9002</span></div>
+            <div><label>Vendor</label><span>Acme Industrial Supplies</span></div>
+            <div><label>Amount</label><span>USD 1,725.00</span></div>
+            <div><label>Score</label><span class="score">55.0/100</span></div>
+            <div><label>OCR Conf.</label><span>92%</span></div>
+            <div><label>Review</label><span>REQUIRED</span></div>
+          </div>
+          <p class="summary">Invoice INV-9002 from Acme Industrial Supplies (USD 1,725.00). Linked to PO PO-2024-1001. Receipt GR-7788 present. Match status: Partial Match (score 55.0/100). 1 high/critical exception(s) require attention: Invoice vs PO Amount Mismatch</p>
+          <div class="exceptions">
+            <div class="exc">
+              <span class="sev sev-high">HIGH</span>
+              <strong>Invoice vs PO Amount Mismatch</strong>
+              <p>Invoice total USD 1,725.00 differs from PO total USD 1,500.00 (difference: 225.00, 15.0%).</p>
+              <p class="action">→ Investigate price/quantity changes, freight, tax, or partial invoicing.</p>
+            </div>
+            
+            <div class="exc">
+              <span class="sev sev-medium">MEDIUM</span>
+              <strong>Line Item Total vs PO Mismatch</strong>
+              <p>Sum of invoice line amounts (1,725.00) differs from PO line total (1,500.00).</p>
+              <p class="action">→ Review individual line items for price or quantity variances.</p>
+            </div>
+            </div>
+        </article>
+        
+        <article class="card">
+          <header>
+            <h2>Vendor Mismatch (Fraud Signal)</h2>
+            <span class="badge" style="background:#e74c3c">EXCEPTION</span>
+          </header>
+          <div class="meta">
+            <div><label>Invoice</label><span>INV-9911</span></div>
+            <div><label>Vendor</label><span>Shadow Supplier Corp</span></div>
+            <div><label>Amount</label><span>USD 1,500.00</span></div>
+            <div><label>Score</label><span class="score">25.0/100</span></div>
+            <div><label>OCR Conf.</label><span>91%</span></div>
+            <div><label>Review</label><span>REQUIRED</span></div>
+          </div>
+          <p class="summary">Invoice INV-9911 from Shadow Supplier Corp (USD 1,500.00). Linked to PO PO-2024-1001. Receipt GR-7788 present. Match status: Exception (score 25.0/100). 1 high/critical exception(s) require attention: Vendor Name Mismatch</p>
+          <div class="exceptions">
+            <div class="exc">
+              <span class="sev sev-critical">CRITICAL</span>
+              <strong>Vendor Name Mismatch</strong>
+              <p>Invoice vendor 'Shadow Supplier Corp' does not match PO vendor 'Acme Industrial Supplies'.</p>
+              <p class="action">→ Verify correct vendor and PO association. Possible wrong PO or fraud signal.</p>
+            </div>
+            </div>
+        </article>
+        
+        <article class="card">
+          <header>
+            <h2>Partial Receipt + Full Invoice</h2>
+            <span class="badge" style="background:#f39c12">PARTIAL MATCH</span>
+          </header>
+          <div class="meta">
+            <div><label>Invoice</label><span>INV-4410</span></div>
+            <div><label>Vendor</label><span>NovaTech Electronics</span></div>
+            <div><label>Amount</label><span>USD 4,200.00</span></div>
+            <div><label>Score</label><span class="score">55.0/100</span></div>
+            <div><label>OCR Conf.</label><span>88%</span></div>
+            <div><label>Review</label><span>REQUIRED</span></div>
+          </div>
+          <p class="summary">Invoice INV-4410 from NovaTech Electronics (USD 4,200.00). Linked to PO PO-2024-2044. Receipt GR-9012 present. Match status: Partial Match (score 55.0/100). 1 high/critical exception(s) require attention: Invoiced Quantity Exceeds Received</p>
+          <div class="exceptions">
+            <div class="exc">
+              <span class="sev sev-high">HIGH</span>
+              <strong>Invoiced Quantity Exceeds Received</strong>
+              <p>Invoice quantity (150.0) exceeds goods receipt quantity (50.0). Risk of paying for unreceived goods.</p>
+              <p class="action">→ Hold payment until receipt is confirmed or corrected.</p>
+            </div>
+            </div>
+        </article>
+        
+        <article class="card">
+          <header>
+            <h2>Duplicate Invoice Suspect</h2>
+            <span class="badge" style="background:#c0392b">DUPLICATE SUSPECT</span>
+          </header>
+          <div class="meta">
+            <div><label>Invoice</label><span>INV-9001</span></div>
+            <div><label>Vendor</label><span>Acme Industrial Supplies</span></div>
+            <div><label>Amount</label><span>USD 1,500.00</span></div>
+            <div><label>Score</label><span class="score">25.0/100</span></div>
+            <div><label>OCR Conf.</label><span>94%</span></div>
+            <div><label>Review</label><span>REQUIRED</span></div>
+          </div>
+          <p class="summary">Invoice INV-9001 from Acme Industrial Supplies (USD 1,500.00). Linked to PO PO-2024-1001. Receipt GR-7788 present. Match status: Duplicate Suspect (score 25.0/100). 1 high/critical exception(s) require attention: Potential Duplicate Invoice</p>
+          <div class="exceptions">
+            <div class="exc">
+              <span class="sev sev-critical">CRITICAL</span>
+              <strong>Potential Duplicate Invoice</strong>
+              <p>Invoice INV-9001 from Acme Industrial Supplies for USD 1500.00 appears to match a previously processed invoice (ID: b68bc520-ed5c-4cd3-af92-e66590298622).</p>
+              <p class="action">→ Reject or investigate for duplicate payment risk. Do not approve without verification.</p>
+            </div>
+            </div>
+        </article>
+        
+        <article class="card">
+          <header>
+            <h2>Low OCR + No PO</h2>
+            <span class="badge" style="background:#f39c12">PARTIAL MATCH</span>
+          </header>
+          <div class="meta">
+            <div><label>Invoice</label><span>INV-LOWCONF</span></div>
+            <div><label>Vendor</label><span>UNKNOWN VENDOR</span></div>
+            <div><label>Amount</label><span>USD 0.00</span></div>
+            <div><label>Score</label><span class="score">55.0/100</span></div>
+            <div><label>OCR Conf.</label><span>38%</span></div>
+            <div><label>Review</label><span>REQUIRED</span></div>
+          </div>
+          <p class="summary">Invoice INV-LOWCONF from UNKNOWN VENDOR (USD 0.00). No matching PO found. No goods receipt recorded. Match status: Partial Match (score 55.0/100). 1 high/critical exception(s) require attention: Low OCR / Extraction Confidence</p>
+          <div class="exceptions">
+            <div class="exc">
+              <span class="sev sev-high">HIGH</span>
+              <strong>Low OCR / Extraction Confidence</strong>
+              <p>Document extraction confidence is 38%. Critical fields may be incomplete or incorrect. Manual review of source PDF recommended.</p>
+              <p class="action">→ Open original PDF and verify extracted values before matching decisions.</p>
+            </div>
+            
+            <div class="exc">
+              <span class="sev sev-medium">MEDIUM</span>
+              <strong>No PO Reference on Invoice</strong>
+              <p>Invoice does not contain a purchase order number. Non-PO processing may be required.</p>
+              <p class="action">→ Confirm whether this is a valid non-PO invoice and apply policy.</p>
+            </div>
+            </div>
+        </article>
+        
+    </div>
+  </div>
+
+  <footer>
+    <div class="wordmark">CLOUD DYNASTY</div>
+    <div>MATCHPILOT AP v1.0 · Demo Dashboard · Generated by Infinity Dynasty execution</div>
+  </footer>
+</body>
+</html>
