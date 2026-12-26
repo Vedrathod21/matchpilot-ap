@@ -2,42 +2,42 @@
   {
     "scenario": "Perfect 3-Way Match",
     "status": "perfect_match",
-    "score": 100.0,
+    "score": 100,
     "exceptions": 0,
     "review_required": false
   },
   {
     "scenario": "Amount / Price Variance",
     "status": "partial_match",
-    "score": 55.0,
+    "score": 55,
     "exceptions": 2,
     "review_required": true
   },
   {
     "scenario": "Vendor Mismatch (Fraud Signal)",
     "status": "exception",
-    "score": 25.0,
+    "score": 25,
     "exceptions": 1,
     "review_required": true
   },
   {
     "scenario": "Partial Receipt + Full Invoice",
     "status": "partial_match",
-    "score": 55.0,
+    "score": 55,
     "exceptions": 1,
     "review_required": true
   },
   {
     "scenario": "Duplicate Invoice Suspect",
     "status": "duplicate_suspect",
-    "score": 25.0,
+    "score": 25,
     "exceptions": 1,
     "review_required": true
   },
   {
     "scenario": "Low OCR + No PO",
     "status": "partial_match",
-    "score": 55.0,
+    "score": 55,
     "exceptions": 2,
     "review_required": true
   }
